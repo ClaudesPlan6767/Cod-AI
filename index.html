@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>3D Web FPS - GitHub Pages Edition</title>
+    <title>Sector Zero 3D FPS</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
         body { overflow: hidden; background: #111; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; color: white; }
@@ -40,10 +40,10 @@
             display: flex; flex-direction: column; align-items: center; justify-content: center;
             z-index: 10; text-align: center; padding: 20px;
         }
-        h1 { font-size: 48px; letter-spacing: 3px; margin-bottom: 10px; color: #00ffcc; text-transform: uppercase; }
-        p.subtitle { color: #aaa; margin-bottom: 25px; max-width: 600px; }
+        h1 { font-size: 46px; letter-spacing: 3px; margin-bottom: 10px; color: #00ffcc; text-transform: uppercase; }
+        p.subtitle { color: #aaa; margin-bottom: 22px; max-width: 600px; }
         
-        .map-selector { display: flex; gap: 15px; margin-bottom: 25px; flex-wrap: wrap; justify-content: center; }
+        .map-selector { display: flex; gap: 15px; margin-bottom: 22px; flex-wrap: wrap; justify-content: center; }
         .map-btn {
             padding: 12px 24px; font-size: 16px; background: #222; color: white;
             border: 2px solid #444; border-radius: 6px; cursor: pointer; transition: 0.2s;
@@ -57,18 +57,17 @@
         #start-btn:hover { background: #00ccaa; transform: scale(1.05); }
 
         #gamepad-status {
-            margin-top: 20px; padding: 8px 16px; border-radius: 20px; font-size: 14px;
+            margin-top: 18px; padding: 8px 18px; border-radius: 20px; font-size: 14px;
             background: #222; color: #ff6666; border: 1px solid #444;
         }
         #gamepad-status.connected { color: #00ffcc; border-color: #00ffcc; }
 
         .controls-info {
-            margin-top: 25px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
+            margin-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px;
             text-align: left; background: rgba(255,255,255,0.05); padding: 15px 25px; border-radius: 8px; font-size: 14px; color: #ccc;
         }
         .controls-info h3 { color: white; margin-bottom: 6px; }
     </style>
-    <script src="https://cloudflare.com"></script>
 </head>
 <body>
 
@@ -99,7 +98,7 @@
     </div>
 
     <button id="start-btn">DEPLOY TO MATCH</button>
-    <div id="gamepad-status">Xbox Controller: Not Detected (Press any button on controller)</div>
+    <div id="gamepad-status">Xbox Controller: Waiting for button press...</div>
 
     <div class="controls-info">
         <div>
@@ -108,7 +107,7 @@
             • Right Stick: Look / Aim<br>
             • RT (Right Trigger): Shoot<br>
             • A Button: Jump | X Button: Reload<br>
-            • Start / Menu Button: Deploy / Restart
+            • Start / A (in menu): Deploy
         </div>
         <div>
             <h3>Keyboard & Mouse</h3>
@@ -116,11 +115,13 @@
             • Mouse: Look / Aim<br>
             • Left Click: Shoot<br>
             • Space: Jump | R: Reload<br>
-            • ESC: Pause
+            • ESC: Unlock Mouse
         </div>
     </div>
 </div>
-<script>
+<script type="module">
+import * as THREE from 'https://unpkg.com';
+
 const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
 function playSound(type) {
     if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -171,9 +172,9 @@ renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = true;
 document.body.appendChild(renderer.domElement);
 
-const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.55);
 scene.add(ambientLight);
-const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.85);
 dirLight.position.set(30, 50, 30);
 dirLight.castShadow = true;
 scene.add(dirLight);
@@ -204,6 +205,7 @@ const maxAmmo = 30;
 let isReloading = false;
 let lastShotTime = 0;
 let lastDamageTime = 0;
+let menuLockoutUntil = 0;
 
 const player = {
     pos: new THREE.Vector3(0, 2, 0),
@@ -359,34 +361,57 @@ document.addEventListener('mousemove', e => {
 document.addEventListener('mousedown', e => {
     if (!isPlaying) return;
     if (document.pointerLockElement !== renderer.domElement) {
-        renderer.domElement.requestPointerLock();
+        try { renderer.domElement.requestPointerLock(); } catch (err) {}
     } else if (e.button === 0) {
         shoot();
     }
 });
 
-let gamepadIndex = null;
+let activeGamepadIndex = null;
 window.addEventListener('gamepadconnected', e => {
-    gamepadIndex = e.gamepad.index;
+    activeGamepadIndex = e.gamepad.index;
     const status = document.getElementById('gamepad-status');
-    status.textContent = `Xbox Controller Connected: ${e.gamepad.id.slice(0, 30)}...`;
+    status.textContent = `Xbox Controller Ready: ${e.gamepad.id.slice(0, 28)}`;
     status.classList.add('connected');
 });
-window.addEventListener('gamepaddisconnected', () => {
-    gamepadIndex = null;
-    const status = document.getElementById('gamepad-status');
-    status.textContent = 'Xbox Controller: Disconnected';
-    status.classList.remove('connected');
-});
+
+function getActiveGamepad() {
+    if (!navigator.getGamepads) return null;
+    const pads = navigator.getGamepads();
+    if (activeGamepadIndex !== null && pads[activeGamepadIndex] && pads[activeGamepadIndex].connected) {
+        return pads[activeGamepadIndex];
+    }
+    for (let i = 0; i < pads.length; i++) {
+        if (pads[i] && pads[i].connected) {
+            activeGamepadIndex = i;
+            return pads[i];
+        }
+    }
+    return null;
+}
 
 function pollGamepad(dt) {
-    const gamepads = navigator.getGamepads ? navigator.getGamepads() : [];
-    const gp = gamepads[gamepadIndex] || gamepads[0];
-    if (!gp) return { moveX: 0, moveZ: 0, jump: false };
+    const gp = getActiveGamepad();
+    const status = document.getElementById('gamepad-status');
 
-    if (!isPlaying && gp.buttons[9]?.pressed) {
-        startGame();
+    if (gp) {
+        if (!status.classList.contains('connected')) {
+            status.textContent = `Xbox Controller Ready: ${gp.id.slice(0, 28)}`;
+            status.classList.add('connected');
+        }
+    } else {
+        if (status.classList.contains('connected')) {
+            status.textContent = 'Xbox Controller: Disconnected';
+            status.classList.remove('connected');
+        }
         return { moveX: 0, moveZ: 0, jump: false };
+    }
+
+    if (!isPlaying && performance.now() > menuLockoutUntil) {
+        if (gp.buttons[9]?.pressed || gp.buttons[0]?.pressed) {
+            startGame();
+            return { moveX: 0, moveZ: 0, jump: false };
+        }
     }
 
     if (!isPlaying) return { moveX: 0, moveZ: 0, jump: false };
@@ -404,7 +429,7 @@ function pollGamepad(dt) {
     player.pitch -= lookY * lookSensitivity * dt;
     player.pitch = Math.max(-Math.PI / 2 + 0.05, Math.min(Math.PI / 2 - 0.05, player.pitch));
 
-    if (gp.buttons[7]?.pressed || gp.buttons[7]?.value > 0.3) {
+    if (gp.buttons[7]?.pressed || (gp.buttons[7]?.value || 0) > 0.25) {
         shoot();
     }
 
@@ -481,6 +506,7 @@ function shoot() {
             }
         }
     }
+}
 function checkCollision(pos, radius) {
     for (const box of obstacles) {
         if (pos.x + radius > box.minX && pos.x - radius < box.maxX &&
@@ -524,6 +550,7 @@ function startGame() {
 
 function gameOver() {
     isPlaying = false;
+    menuLockoutUntil = performance.now() + 1200;
     if (document.pointerLockElement) document.exitPointerLock();
     document.getElementById('hud').style.display = 'none';
     document.getElementById('menu').style.display = 'flex';
@@ -639,4 +666,3 @@ animate();
 </script>
 </body>
 </html>
-}
